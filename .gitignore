@@ -1,0 +1,7 @@
+bin/
+obj/
+/App/
+.vs/
+*.user
+# comparison reports list personal file names
+verify-*.txt
