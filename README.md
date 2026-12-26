@@ -6,6 +6,7 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 - Largest files, file types, and duplicates compared by content.
 - Search such as `report *.mp4 >500mb older:1y -draft`.
 - Deleting asks first and uses the Recycle Bin.
+- A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
 - Follows the Windows light or dark setting.
 
 ## Build

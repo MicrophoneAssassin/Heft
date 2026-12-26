@@ -16,6 +16,15 @@ public static class Shell
         return code == 0 ? null : "Windows couldn't move everything. Something may be open in another app or need administrator rights.";
     }
 
+    /// <summary>Opens Disk Cleanup for one drive, such as "C:".</summary>
+    public static void DiskCleanup(string drive) =>
+        Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cleanmgr.exe"), $"/d {drive}") { UseShellExecute = true })?.Dispose();
+
+    /// <summary>Whether a path is one of the temporary folders Windows can clear itself, or inside one.</summary>
+    public static bool IsTemporary(string path) =>
+        new[] { Path.GetTempPath(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp") }
+            .Any(t => (path.TrimEnd('\\') + "\\").StartsWith(t.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+
     public static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
     public static void Reveal(string path) => Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
     public static void Open(string path) => Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();

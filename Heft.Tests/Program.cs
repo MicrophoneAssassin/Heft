@@ -127,6 +127,11 @@ void Check(string what, bool ok) { Console.WriteLine($"{(ok ? "ok  " : "FAIL")} 
         && Hits("*.bin -nearly") == 3 && Hits("\"note report\"") == 1 && Hits("same?.*") == 2);
     Directory.Delete(Path.Combine(dir, "loop"));
 }
+{
+    var temp = Path.GetTempPath().TrimEnd('\\');
+    Check("temporary folders recognised", Shell.IsTemporary(temp) && Shell.IsTemporary(temp.ToUpperInvariant() + @"\x\y.tmp")
+        && !Shell.IsTemporary(temp + "orary") && !Shell.IsTemporary(Path.GetDirectoryName(temp)!));
+}
 Check("sizes read naturally", Format.Bytes(1023) == "1023 bytes" && Format.Bytes(1536) == "1.50 KB" && Format.Bytes(1L << 30) == "1.00 GB");
 
 if (args.Length > 0) { var t = WalkScanner.Scan(args[0], null, default); var sw = Stopwatch.StartNew(); t.Finish(); Console.WriteLine($"{args[0]}: {t.Count:N0} entries in {t.Elapsed.TotalSeconds:0.00}s, finish {sw.Elapsed.TotalSeconds:0.00}s, disk {Format.Bytes(t.Disk[0])}, unreadable {t.UnreadableFolders}"); }

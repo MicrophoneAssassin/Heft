@@ -561,6 +561,47 @@ public partial class MainWindow : Window
         m.IsOpen = true;
     }
 
+    // ---- Windows' own cleanup tools ----
+
+    void ShowCleanup(object sender, RoutedEventArgs e)
+    {
+        bool scanned = Results.Visibility == Visibility.Visible && _tree != null;
+        string root = scanned ? Path.GetPathRoot(_tree!.RootPath)! : "";
+        string drive = root.Length == 3 ? root[..2] : Path.GetPathRoot(Environment.SystemDirectory)![..2];
+        var m = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
+        void Item(string name, string what, Action act)
+        {
+            var about = new TextBlock { Text = what, FontSize = 12, Margin = new Thickness(0, 1, 0, 0) };
+            about.SetResourceReference(TextBlock.ForegroundProperty, "Soft");
+            var i = new MenuItem { Header = new StackPanel { Margin = new Thickness(0, 3, 0, 3), Children = { new TextBlock { Text = name }, about } } };
+            AutomationProperties.SetName(i, name);
+            i.Click += (_, _) => OpenTool(act, scanned);
+            m.Items.Add(i);
+        }
+        Item("Temporary files", "Opens Storage settings. Choose Temporary files there.", () => Shell.Open("ms-settings:storagesense"));
+        Item("Cleanup recommendations", "Large, unused and temporary files Windows suggests", () => Shell.Open("ms-settings:storagerecommendations"));
+        Item($"Disk Cleanup for {drive}", "The classic tool, including old Windows Update files", () => Shell.DiskCleanup(drive));
+        m.Items.Add(new Separator());
+        Item("Uninstall apps", "Opens the list of installed apps", () => Shell.Open("ms-settings:appsfeatures"));
+        Item("Automatic cleanup", "Opens Storage Sense, which can tidy up on a schedule", () => Shell.Open("ms-settings:storagepolicies"));
+        Item("Recycle Bin", "Look through it, then empty it to get the space back", () => Shell.Open("shell:RecycleBinFolder"));
+        m.IsOpen = true;
+    }
+
+    void OpenTool(Action open, bool scanned)
+    {
+        try
+        {
+            open();
+            if (scanned) { Pick([]); (PickName.Text, PickInfo.Text) = ("Opened in Windows", "When you've finished cleaning up, choose Rescan to see the difference."); }
+        }
+        catch (Exception e) when (e is Win32Exception or IOException)
+        {
+            if (scanned) (PickName.Text, PickInfo.Text) = ("Windows couldn't open that tool", e.Message);
+            else HomeError.Text = "Windows couldn't open that tool: " + e.Message;
+        }
+    }
+
     void Try(Action a)
     {
         try { a(); }
@@ -584,6 +625,7 @@ public partial class MainWindow : Window
             .Select(Environment.GetFolderPath).Append(Path.GetPathRoot(Environment.SystemDirectory) + "Users").ToArray();
         static bool Inside(string p, string dir) => p.Equals(dir, StringComparison.OrdinalIgnoreCase) || p.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
         if (paths.Any(p => guarded[..4].Any(g => Inside(p, g)) || guarded.Any(g => Inside(g, p)))) warn.Add("Windows or installed apps may depend on this. To remove an app, uninstall it in Settings instead.");
+        if (paths.Any(Shell.IsTemporary)) warn.Add("These are temporary files, and some may be in use. Clean up > Temporary files lets Windows choose what to clear.");
         if (_copies.Any(g => g.Files.Count(f => Alive(f)) is > 0 and var live && g.Files.Count(f => Alive(f) && items.Any(i => t.IsWithin(f, i))) == live)) warn.Add("This includes every copy of at least one duplicated file.");
         AskWarning.Text = string.Join("\n", warn);
         AskWarning.Visibility = warn.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
