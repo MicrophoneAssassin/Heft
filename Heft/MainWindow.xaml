@@ -66,10 +66,21 @@
             <Button x:Name="RecycleButton" Style="{StaticResource SoftButton}" Content="Move to Recycle Bin" Click="RecycleSelected" Margin="6,0,0,0"/>
           </StackPanel>
           <Button x:Name="AdminButton" DockPanel.Dock="Right" Style="{StaticResource SoftButton}" Content="Scan everything as admin" Click="AdminScan" VerticalAlignment="Center"/>
-          <StackPanel VerticalAlignment="Center">
-            <TextBlock x:Name="PickName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="PickInfo" Foreground="{DynamicResource Soft}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
-          </StackPanel>
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="47*"/><ColumnDefinition x:Name="GaugeColumn" Width="0"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="PickName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="PickInfo" Foreground="{DynamicResource Soft}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+            </StackPanel>
+            <!-- how full the drive is, while nothing is selected -->
+            <StackPanel x:Name="Gauge" Grid.Column="1" VerticalAlignment="Center" Margin="16,0,6,0" Visibility="Collapsed">
+              <DockPanel>
+                <TextBlock x:Name="GaugeFree" DockPanel.Dock="Right" Foreground="{DynamicResource Soft}" Margin="12,0,0,0"/>
+                <TextBlock x:Name="GaugeFull" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+              <Border x:Name="GaugeBar" Margin="0,6,0,0"/>
+            </StackPanel>
+          </Grid>
         </DockPanel>
       </Border>
     </Grid>

@@ -142,12 +142,8 @@ public partial class MainWindow : Window
             try { if (!d.IsReady) continue; (total, free, label) = (d.TotalSize, d.AvailableFreeSpace, d.VolumeLabel); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }
             string root = d.Name;
-            double used = total > 0 ? (double)(total - free) / total : 0;
-            var bar = new Grid { Height = 12, Margin = new Thickness(0, 9, 0, 0) };
-            bar.ColumnDefinitions.Add(new() { Width = new GridLength(used, GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new() { Width = new GridLength(1 - used, GridUnitType.Star) });
-            var track = Block("Track", 4); Grid.SetColumnSpan(track, 2);
-            bar.Children.Add(track); bar.Children.Add(Block("Ink", 4));
+            var bar = UsageBar(total, free);
+            bar.Margin = new Thickness(0, 9, 0, 0);
             var words = new DockPanel();
             var room = new TextBlock { Text = $"{Format.Bytes(free)} free of {Format.Bytes(total)}", FontSize = 14 };
             room.SetResourceReference(TextBlock.ForegroundProperty, "Soft");
@@ -160,6 +156,18 @@ public partial class MainWindow : Window
             b.Click += (_, _) => Scan(root, false);
             Drives.Children.Add(b);
         }
+    }
+
+    /// <summary>A bar filled as far as the drive is.</summary>
+    static Grid UsageBar(long total, long free)
+    {
+        double used = total > 0 ? (double)(total - free) / total : 0;
+        var bar = new Grid { Height = 12 };
+        bar.ColumnDefinitions.Add(new() { Width = new GridLength(used, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new() { Width = new GridLength(1 - used, GridUnitType.Star) });
+        var track = Block("Track", 4); Grid.SetColumnSpan(track, 2);
+        bar.Children.Add(track); bar.Children.Add(Block("Ink", 4));
+        return bar;
     }
 
     static Border Block(string key, double radius)
@@ -507,6 +515,7 @@ public partial class MainWindow : Window
         RecycleButton.IsEnabled = nodes.All(n => n != 0 && !t.Is(n, NodeFlags.System));
         bool drive = t.RootPath.Length == 3;
         AdminButton.Visibility = nodes.Length == 0 && !t.UsedFastScan && t.UnreadableFolders > 0 && drive ? Visibility.Visible : Visibility.Collapsed;
+        ShowGauge(nodes.Length == 0);
         if (one)
         {
             int n = nodes[0];
@@ -530,6 +539,26 @@ public partial class MainWindow : Window
             }
             PickInfo.Text = $"Scanned in {t.Elapsed.TotalSeconds:0.0} seconds{hidden}";
         }
+    }
+
+    /// <summary>Shows how full the scanned drive is. A selection needs the room for its path, and network folders have no drive to show.</summary>
+    void ShowGauge(bool wanted)
+    {
+        string root = Path.GetPathRoot(_tree!.RootPath) ?? "";
+        long total = 0, free = 0;
+        if (wanted && root.Length == 3)
+            try { var d = new DriveInfo(root); (total, free) = (d.TotalSize, d.AvailableFreeSpace); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { total = 0; }
+        bool show = total > 0;
+        Gauge.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        GaugeColumn.Width = new GridLength(show ? 53 : 0, GridUnitType.Star);
+        // Sharing the strip leaves less width, so let the words run onto another line instead of being cut off.
+        PickName.TextWrapping = PickInfo.TextWrapping = show ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        if (!show) return;
+        // Rounded down, so it only says 100% when nothing is left.
+        GaugeFull.Text = $"{root[..2]} is {(int)(100.0 * (total - free) / total)}% full";
+        GaugeFree.Text = $"{Format.Bytes(free)} free of {Format.Bytes(total)}";
+        GaugeBar.Child = UsageBar(total, free);
     }
 
     /// <summary>The selection without anything already inside another selected folder.</summary>
