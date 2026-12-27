@@ -15,7 +15,7 @@ public partial class App : Application
         if (a is ["--helper", var pipe]) { Shutdown(FastScan.RunHelper(pipe)); return; }
         if (a is ["--verify", var drive, var report]) { Verify.Run(drive[0], report); Shutdown(); return; }
 
-        // heft [folder] [--screen N] [--theme light|dark] [--look black|mondrian|fleece] [--background]
+        // heft [folder] [--screen N] [--theme light|dark] [--look dark|mondrian|fleece] [--background]
         string? folder = null, theme = null, look = null;
         int screen = 0;
         for (int i = 0; i < a.Length; i++)

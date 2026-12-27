@@ -6,13 +6,13 @@ using Microsoft.Win32;
 namespace Heft.UI;
 
 /// <summary>
-/// Three looks. Black is the plain one Heft starts with, and is dark whatever Windows says. The others come in light and dark.
+/// Three looks. Dark is the plain grey one Heft starts with, and stays dark whatever Windows says. The others come in light and dark.
 /// Mondrian keeps its surfaces neutral, so that colour only ever means "kind of file".
 /// Fleece is a 90s fleece vest: pile, stitching and a zip.
 /// </summary>
 public static class Theme
 {
-    public static readonly string[] Looks = ["Black", "Mondrian", "Fleece"];
+    public static readonly string[] Looks = ["Dark", "Mondrian", "Fleece"];
     const string Saved = @"HKEY_CURRENT_USER\Software\Heft";
 
     public static bool Dark { get; private set; }
@@ -35,12 +35,12 @@ public static class Theme
         ("Cap", 0xF1F3F5, 0x14161A),
     ];
 
-    static readonly (string Key, uint Light, uint Dark)[] Blacks = Array.ConvertAll<(string Key, uint Shade), (string, uint, uint)>(
+    static readonly (string Key, uint Light, uint Dark)[] Greys = Array.ConvertAll<(string Key, uint Shade), (string, uint, uint)>(
     [
-        ("Ground", 0x000000), ("Panel", 0x0B0B0C), ("Raised", 0x1A1A1C), ("Hover", 0x161618),
-        ("Picked", 0x2A2A2D), ("Line", 0x2A2A2D), ("Ink", 0xF2F2F3), ("Soft", 0xA3A3A8),
-        ("Bar", 0xB8B8BD), ("Track", 0x29292C), ("Danger", 0xD9484A),
-        ("Cap", 0x000000),
+        ("Ground", 0x1C1C1E), ("Panel", 0x262628), ("Raised", 0x343437), ("Hover", 0x2E2E31),
+        ("Picked", 0x3F3F43), ("Line", 0x3A3A3E), ("Ink", 0xF0F0F2), ("Soft", 0xB0B0B6),
+        ("Bar", 0xBCBCC2), ("Track", 0x3B3B3F), ("Danger", 0xD9484A),
+        ("Cap", 0x1C1C1E),
     ], c => (c.Key, c.Shade, c.Shade));
 
     static readonly (string Key, uint Light, uint Dark)[] Wool =
@@ -55,7 +55,7 @@ public static class Theme
 
     static bool? _forced;
 
-    /// <param name="force">"light" or "dark" to ignore the Windows setting. Black is always dark.</param>
+    /// <param name="force">"light" or "dark" to ignore the Windows setting. The Dark look is always dark.</param>
     /// <param name="look">One of <see cref="Looks"/> for this run only, or null for the saved one.</param>
     public static void Start(string? force, string? look)
     {
@@ -79,13 +79,13 @@ public static class Theme
 
     static void Apply()
     {
-        bool dark = Look == "Black" || (_forced ?? Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0);
+        bool dark = Look == Looks[0] || (_forced ?? Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0);
         if (Fill.Length > 0 && dark == Dark) return;
         Dark = dark;
         Fill = Fleece ? dark ? DarkWool : LightWool : dark ? DarkFill : LightFill;
         var app = Application.Current;
         app.ThemeMode = dark ? ThemeMode.Dark : ThemeMode.Light;
-        foreach (var (key, light, night) in Fleece ? Wool : Look == "Black" ? Blacks : Brushes) app.Resources[key] = Brush(Now[key] = dark ? night : light);
+        foreach (var (key, light, night) in Fleece ? Wool : Look == Looks[0] ? Greys : Brushes) app.Resources[key] = Brush(Now[key] = dark ? night : light);
         if (Fleece) app.Resources["Ground"] = Pile.Brush(Now["Ground"]);
         app.Resources["Stitch"] = Fleece ? Brush(dark ? 0xEBA41Au : 0xD42A78u) : System.Windows.Media.Brushes.Transparent;
         Changed?.Invoke();

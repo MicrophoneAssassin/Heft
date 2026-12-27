@@ -4,31 +4,28 @@
 
 A fast, ad-free disk space analyzer for Windows. It shows what is filling a drive as a folder list beside a colour-coded map.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/folders-dark.png">
-  <img src="docs/images/folders-light.png" alt="Heft in its Fleece look, showing a folder list beside a colour-coded map of the files in it">
-</picture>
+<img src="docs/images/folders.png" alt="Heft in its Dark look, showing a folder list beside a colour-coded map of the files in it">
 
 - Scans without administrator rights. An optional admin scan reads the NTFS file table directly and includes protected folders. Only a small helper is elevated, never the window.
 - Largest files, file types, and duplicates compared by content.
 - Search such as `report *.mp4 >500mb older:1y -draft`.
 - Deleting asks first and uses the Recycle Bin.
 - A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
-- Three looks, switched with the Look button: Black, the plain one it starts with; Mondrian, neutral surfaces with a bright map; and Fleece, a 90s fleece vest with stitching and a zip. Black is always dark. The others follow the Windows light or dark setting.
+- Three looks, switched with the Look button: Dark, the plain grey one it starts with; Mondrian, neutral surfaces with a bright map; and Fleece, a 90s fleece vest with stitching and a zip. Dark stays dark. The others follow the Windows light or dark setting.
 
 ## Gallery
 
-| File types, lit up on the map | Duplicates, compared by content |
-| --- | --- |
-| [![The File types list with .mp4 picked and its files highlighted on the map](docs/images/types.png)](docs/images/types.png) | [![Groups of identical files and the space their extra copies take](docs/images/duplicates.png)](docs/images/duplicates.png) |
-
-| Search by name, size and age | Fleece in the dark |
-| --- | --- |
-| [![Search results for mp4 files over 500 MB, largest first](docs/images/search.png)](docs/images/search.png) | [![The folder list and map in the dark Fleece look](docs/images/folders-dark.png)](docs/images/folders-dark.png) |
+| File types, lit up on the map | Duplicates, compared by content | Search by name, size and age |
+| --- | --- | --- |
+| [![The File types list with .mp4 picked and its files highlighted on the map](docs/images/types.png)](docs/images/types.png) | [![Groups of identical files and the space their extra copies take](docs/images/duplicates.png)](docs/images/duplicates.png) | [![Search results for mp4 files over 500 MB, largest first](docs/images/search.png)](docs/images/search.png) |
 
 | The Mondrian look | Mondrian in the dark |
 | --- | --- |
 | [![The folder list and map in the light Mondrian look](docs/images/mondrian-light.png)](docs/images/mondrian-light.png) | [![The folder list and map in the dark Mondrian look](docs/images/mondrian-dark.png)](docs/images/mondrian-dark.png) |
+
+| The Fleece look | Fleece in the dark |
+| --- | --- |
+| [![The folder list and map in the light Fleece look](docs/images/folders-light.png)](docs/images/folders-light.png) | [![The folder list and map in the dark Fleece look](docs/images/folders-dark.png)](docs/images/folders-dark.png) |
 
 ## Download
 
@@ -57,7 +54,7 @@ dotnet publish Heft -c Release -r win-x64 --self-contained true -p:PublishSingle
 
 ## Options
 
-`Heft.exe [folder] [--screen N] [--theme light|dark] [--look black|mondrian|fleece] [--background]`
+`Heft.exe [folder] [--screen N] [--theme light|dark] [--look dark|mondrian|fleece] [--background]`
 
 `--screen 2` opens the window directly on the second display. `--background` opens it without taking focus. `--look` applies to that run only.
 
