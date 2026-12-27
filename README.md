@@ -14,7 +14,7 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 - Search such as `report *.mp4 >500mb older:1y -draft`.
 - Deleting asks first and uses the Recycle Bin.
 - A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
-- Two looks, switched with the Look button: Fleece, a 90s fleece vest with stitching and a zip, and Mondrian, plain surfaces with a bright map. Both follow the Windows light or dark setting.
+- Three looks, switched with the Look button: Black, the plain one it starts with; Mondrian, neutral surfaces with a bright map; and Fleece, a 90s fleece vest with stitching and a zip. Black is always dark. The others follow the Windows light or dark setting.
 
 ## Gallery
 
@@ -57,7 +57,7 @@ dotnet publish Heft -c Release -r win-x64 --self-contained true -p:PublishSingle
 
 ## Options
 
-`Heft.exe [folder] [--screen N] [--theme light|dark] [--look fleece|mondrian] [--background]`
+`Heft.exe [folder] [--screen N] [--theme light|dark] [--look black|mondrian|fleece] [--background]`
 
 `--screen 2` opens the window directly on the second display. `--background` opens it without taking focus. `--look` applies to that run only.
 

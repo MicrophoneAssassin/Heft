@@ -17,7 +17,7 @@
           <Button Style="{StaticResource Quiet}" Click="ShowCleanup" Content="Clean up" ToolTip="Free up space with Windows' own tools"/>
           <Button Style="{StaticResource Quiet}" Click="Rescan" Content="Rescan" ToolTip="F5"/>
           <Button Style="{StaticResource Quiet}" Click="ExportCsv" Content="Export" ToolTip="Save the file list as a spreadsheet (CSV)"/>
-          <Button Style="{StaticResource Quiet}" Click="ShowLooks" Content="Look" ToolTip="Fleece or Mondrian"/>
+          <Button Style="{StaticResource Quiet}" Click="ShowLooks" Content="Look" ToolTip="Black, Mondrian or Fleece"/>
         </StackPanel>
         <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="6,0,0,0" Focusable="False">
           <StackPanel x:Name="Crumbs" Orientation="Horizontal" VerticalAlignment="Center"/>
