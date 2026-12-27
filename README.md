@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+  <img src="docs/images/banner-light.svg" width="100%" alt="Heft. See what's filling your drive.">
+</picture>
+
 # Heft
 
 A fast, ad-free disk space analyzer for Windows. It shows what is filling a drive as a folder list beside a colour-coded map.
