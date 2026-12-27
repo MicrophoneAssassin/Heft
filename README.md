@@ -9,6 +9,10 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 - A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
 - Follows the Windows light or dark setting.
 
+## Download
+
+Get `Heft.exe` from the [latest release](https://github.com/MicrophoneAssassin/Heft/releases/latest). There is nothing to install, but it needs 64-bit Windows and the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0).
+
 ## Build
 
 Needs the .NET 11 SDK on Windows. There are no third-party packages.
@@ -34,3 +38,7 @@ The published `App\Heft.exe` needs the .NET 11 Desktop Runtime.
 - `Heft/Core`: scanners, file tree, search, duplicates, Recycle Bin
 - `Heft/UI`: treemap, list rows, theme
 - `Heft.Tests`: a console program that checks the engine, including a hand-made NTFS volume
+
+## License
+
+[MIT](LICENSE)
