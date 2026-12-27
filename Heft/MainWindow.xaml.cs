@@ -37,7 +37,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         ShowActivated = !background;
         SourceInitialized += (_, _) => { PaintTitleBar(); if (screen > 0) MoveTo(screen); };
-        Theme.Changed += () => { PaintTitleBar(); BuildLegend(); if (_tree != null) RefreshList(); };
+        Dress();
+        Theme.Changed += () => { PaintTitleBar(); Dress(); BuildLegend(); ApplyHighlight(); if (_tree != null) RefreshList(); };
         FolderList.ItemsSource = _folders;
         CopyList.Resources.Add(new DataTemplateKey(typeof(Row)), FindResource("FileRow"));
         foreach (var list in new[] { FolderList, FileList, CopyList })
@@ -74,9 +75,23 @@ public partial class MainWindow : Window
     {
         var h = new WindowInteropHelper(this).Handle;
         if (h == 0) return;
-        int dark = Theme.Dark ? 1 : 0, bg = BgrOf("Ground");
+        int dark = Theme.Dark || Theme.Fleece ? 1 : 0, bg = BgrOf("Cap"); // the fleece title bar is purple either way
         Native.DwmSetWindowAttribute(h, 20, ref dark, 4);
         Native.DwmSetWindowAttribute(h, 35, ref bg, 4);
+    }
+
+    void Dress() => ZipColumn.Width = new GridLength(Theme.Fleece ? Zip.Wide : 10);
+
+    void ShowLooks(object sender, RoutedEventArgs e)
+    {
+        var m = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom };
+        foreach (var look in Theme.Looks)
+        {
+            var i = new MenuItem { Header = look, IsCheckable = true, IsChecked = look == Theme.Look };
+            i.Click += (_, _) => Theme.Choose(look);
+            m.Items.Add(i);
+        }
+        m.IsOpen = true;
     }
 
     static int BgrOf(string key) { uint c = Theme.Value(key); return (int)((c & 255) << 16 | (c & 0xFF00) | c >> 16); }

@@ -1,7 +1,4 @@
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
-  <img src="docs/images/banner-light.svg" width="100%" alt="Heft. See what's filling your drive.">
-</picture>
+<img src="docs/banners/fleece-blocks.svg" width="100%" alt="Heft, in stitched fleece letters on bright sewn panels">
 
 # Heft
 
@@ -17,7 +14,7 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 - Search such as `report *.mp4 >500mb older:1y -draft`.
 - Deleting asks first and uses the Recycle Bin.
 - A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
-- Follows the Windows light or dark setting.
+- Two looks, switched with the Look button: Fleece, a 90s fleece vest with stitching and a zip, and Mondrian, plain surfaces with a bright map. Both follow the Windows light or dark setting.
 
 ## Gallery
 
@@ -56,9 +53,9 @@ dotnet publish Heft -c Release -r win-x64 --self-contained true -p:PublishSingle
 
 ## Options
 
-`Heft.exe [folder] [--screen N] [--theme light|dark] [--background]`
+`Heft.exe [folder] [--screen N] [--theme light|dark] [--look fleece|mondrian] [--background]`
 
-`--screen 2` opens the window directly on the second display. `--background` opens it without taking focus.
+`--screen 2` opens the window directly on the second display. `--background` opens it without taking focus. `--look` applies to that run only.
 
 `Heft.exe --verify C: report.txt`, run as administrator, scans a drive both ways and writes down where they differ. The report contains file names.
 

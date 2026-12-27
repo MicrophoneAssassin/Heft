@@ -17,6 +17,7 @@
           <Button Style="{StaticResource Quiet}" Click="ShowCleanup" Content="Clean up" ToolTip="Free up space with Windows' own tools"/>
           <Button Style="{StaticResource Quiet}" Click="Rescan" Content="Rescan" ToolTip="F5"/>
           <Button Style="{StaticResource Quiet}" Click="ExportCsv" Content="Export" ToolTip="Save the file list as a spreadsheet (CSV)"/>
+          <Button Style="{StaticResource Quiet}" Click="ShowLooks" Content="Look" ToolTip="Fleece or Mondrian"/>
         </StackPanel>
         <ScrollViewer x:Name="CrumbScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Margin="6,0,0,0" Focusable="False">
           <StackPanel x:Name="Crumbs" Orientation="Horizontal" VerticalAlignment="Center"/>
@@ -24,10 +25,11 @@
       </DockPanel>
 
       <Grid Grid.Row="1">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="47*" MinWidth="430"/><ColumnDefinition Width="10"/><ColumnDefinition Width="53*" MinWidth="240"/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="47*" MinWidth="430"/><ColumnDefinition x:Name="ZipColumn" Width="10"/><ColumnDefinition Width="53*" MinWidth="240"/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource Panel}" CornerRadius="8">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <Rectangle Grid.RowSpan="4" Margin="4" RadiusX="5" RadiusY="5" Stroke="{DynamicResource Stitch}" StrokeThickness="1.5" StrokeDashArray="4 3" IsHitTestVisible="False"/>
             <StackPanel Orientation="Horizontal" Margin="10,10,10,4">
               <RadioButton x:Name="FoldersTab" Style="{StaticResource Tab}" GroupName="T" Content="Folders" IsChecked="True" Checked="TabChanged"/>
               <RadioButton x:Name="FilesTab" Style="{StaticResource Tab}" GroupName="T" Content="Largest files" Checked="TabChanged"/>
@@ -50,6 +52,7 @@
             <ListBox x:Name="CopyList" Grid.Row="3" Style="{StaticResource Rows}" Margin="0,0,0,6" Visibility="Collapsed" AutomationProperties.Name="Duplicates"/>
           </Grid>
         </Border>
+        <ui:Zip Grid.Column="1"/>
         <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" Focusable="False"/>
         <Grid Grid.Column="2">
           <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -83,6 +86,7 @@
           </Grid>
         </DockPanel>
       </Border>
+      <Rectangle Grid.Row="2" Margin="4,14,4,4" RadiusX="5" RadiusY="5" Stroke="{DynamicResource Stitch}" StrokeThickness="1.5" StrokeDashArray="4 3" IsHitTestVisible="False"/>
     </Grid>
 
     <!-- choose what to scan -->
@@ -94,7 +98,10 @@
           <Button Style="{StaticResource Main}" Content="Choose a folder" Click="ChooseFolder" Height="36" Padding="16,0"/>
           <TextBlock Text="or drop one anywhere in this window" Foreground="{DynamicResource Soft}" VerticalAlignment="Center" Margin="14,0"/>
         </StackPanel>
-        <Button Style="{StaticResource SoftButton}" Background="{DynamicResource Panel}" Click="ShowCleanup" Content="Clean up with Windows' own tools" HorizontalAlignment="Left" Height="36" Padding="16,0" Margin="0,12,0,0"/>
+        <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+          <Button Style="{StaticResource SoftButton}" Background="{DynamicResource Panel}" Click="ShowCleanup" Content="Clean up with Windows' own tools" Height="36" Padding="16,0"/>
+          <Button Style="{StaticResource SoftButton}" Background="{DynamicResource Panel}" Click="ShowLooks" Content="Change the look" Height="36" Padding="16,0" Margin="8,0,0,0"/>
+        </StackPanel>
         <TextBlock x:Name="HomeError" Foreground="{DynamicResource Ink}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,18,0,0"/>
       </StackPanel>
     </ScrollViewer>

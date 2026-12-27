@@ -56,7 +56,7 @@ public sealed class Treemap : FrameworkElement
         double dpi = Dpi;
         int w = (int)(ActualWidth * dpi), h = (int)(ActualHeight * dpi);
         if (_tree is not { } tree || w < 8 || h < 8) { _picture = null; _bitmap = null; InvalidateVisual(); DrawOverlay(); return; }
-        var painter = new Painter(tree, w, h, dpi, _highlight, Theme.Fill, Theme.Value("Panel"), Theme.Value("Ink"));
+        var painter = new Painter(tree, w, h, dpi, _highlight, Theme.Fill, Theme.Value("Panel"), Theme.Value("Ink"), Theme.Fleece);
         int root = _root;
         var picture = await Task.Run(() => painter.Paint(root));
         if (version != _version) return;
@@ -67,7 +67,7 @@ public sealed class Treemap : FrameworkElement
         DrawOverlay();
     }
 
-    sealed class Painter(FileTree t, int w, int h, double dpi, Func<int, bool>? highlight, uint[] fill, uint panel, uint ink)
+    sealed class Painter(FileTree t, int w, int h, double dpi, Func<int, bool>? highlight, uint[] fill, uint panel, uint ink, bool fleece)
     {
         readonly int[] _px = new int[w * h];
         readonly List<Tile> _tiles = new(8192);
@@ -86,7 +86,9 @@ public sealed class Treemap : FrameworkElement
             {
                 // A gentle top-to-bottom falloff keeps neighbours of one colour apart.
                 uint c = shade == 0 ? color : Theme.Mix(color, 0, shade * j / Math.Max(1, fh));
-                _px.AsSpan((y + j) * w + x, fw).Fill((int)c);
+                var row = _px.AsSpan((y + j) * w + x, fw);
+                if (fleece && shade > 0) for (int i = 0; i < fw; i++) row[i] = (int)Pile.At(c, x + i, y + j);
+                else row.Fill((int)c);
             }
         }
 
@@ -170,6 +172,14 @@ public sealed class Treemap : FrameworkElement
             if (budget-- == 0) break;
             var ink = t.Folder ? (Brush)FindResource("Ink") : Theme.Luminance(t.Color) > 0.36 ? Brushes.Black : Brushes.White;
             double x = t.X / dpi + 6, y = t.Y / dpi + (t.Folder ? 2 : 4), room = w - 12;
+            if (Theme.Fleece && !t.Folder && h > 34) // sewn on like a patch
+            {
+                var thread = new Pen(ink, 1) { DashStyle = new DashStyle([4, 3], 0) };
+                dc.PushOpacity(0.55);
+                dc.DrawRoundedRectangle(null, thread, new Rect(t.X / dpi + 3.5, t.Y / dpi + 3.5, w - 7, h - 7), 2, 2);
+                dc.Pop();
+                (x, y, room) = (x + 3, y + 3, room - 6);
+            }
             if (t.Folder && w > 150)
             {
                 var size = Text(Format.Bytes(_tree.Disk[t.Node]), 11.5, (Brush)FindResource("Soft"), 90);
@@ -177,7 +187,7 @@ public sealed class Treemap : FrameworkElement
                 room -= size.Width + 8;
             }
             dc.DrawText(Text(_tree.Name(t.Node), t.Folder ? 12 : 12, ink, room, t.Folder), new Point(x, y));
-            if (!t.Folder && h > 42) dc.DrawText(Text(Format.Bytes(_tree.Disk[t.Node]), 11.5, ink, w - 12), new Point(x, y + 16));
+            if (!t.Folder && h > 42) dc.DrawText(Text(Format.Bytes(_tree.Disk[t.Node]), 11.5, ink, room), new Point(x, y + 16));
         }
     }
 

@@ -15,14 +15,15 @@ public partial class App : Application
         if (a is ["--helper", var pipe]) { FastScan.RunHelper(pipe); Shutdown(); return; }
         if (a is ["--verify", var drive, var report]) { Verify.Run(drive[0], report); Shutdown(); return; }
 
-        // heft [folder] [--screen N] [--theme light|dark] [--background]
-        string? folder = null, theme = null;
+        // heft [folder] [--screen N] [--theme light|dark] [--look fleece|mondrian] [--background]
+        string? folder = null, theme = null, look = null;
         int screen = 0;
         for (int i = 0; i < a.Length; i++)
             if (a[i] == "--screen" && i + 1 < a.Length) int.TryParse(a[++i], out screen);
             else if (a[i] == "--theme" && i + 1 < a.Length) theme = a[++i];
+            else if (a[i] == "--look" && i + 1 < a.Length) look = a[++i];
             else if (!a[i].StartsWith("--")) folder = a[i];
-        Theme.Start(theme);
+        Theme.Start(theme, look);
         var window = new MainWindow(folder, screen, a.Contains("--background"));
         // A window asked for on another screen must never flash on this one.
         if (screen > 0 && !window.PlacedOn(screen)) { Shutdown(2); return; }
