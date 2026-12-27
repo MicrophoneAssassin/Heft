@@ -36,7 +36,7 @@ public static class NtfsScanner
     sealed class Chunk { public readonly List<NameLink> Links = new(8192); public char[] Text = new char[1 << 17]; public int TextLength; }
 
     const int RootRecord = 5, BadClusRecord = 8, FirstUserRecord = 24;
-    const uint AttrRecall = 0x400000, AttrOffline = 0x1000, AttrReparse = 0x400;
+    const uint AttrRecall = 0x400000, AttrOffline = 0x1000, AttrReparse = 0x400, NameSurrogate = 0x20000000;
 
     public static FileTree Scan(ReadAt read, string rootPath, Action<double>? progress, CancellationToken stop)
     {
@@ -70,6 +70,7 @@ public static class NtfsScanner
         var time = new long[total];
         var attrs = new uint[total];
         var state = new byte[total]; // 1 = in use, 2 = folder
+        var leads = new bool[total]; // a junction or symlink, rather than a cloud or compressed file
 
         int perChunk = (4 << 20) / recSize;
         int chunks = (total + perChunk - 1) / perChunk;
@@ -83,17 +84,17 @@ public static class NtfsScanner
                 ReadMft(read, runs, (long)first * recSize, buf.AsSpan(0, n * recSize), cluster);
                 var outp = parsed[c] = new Chunk();
                 for (int i = 0; i < n; i++)
-                    ParseRecord(buf.AsSpan(i * recSize, recSize), first + i, outp, size, disk, time, attrs, state);
+                    ParseRecord(buf.AsSpan(i * recSize, recSize), first + i, outp, size, disk, time, attrs, state, leads);
                 progress?.Invoke((double)Interlocked.Increment(ref done) / chunks);
                 return buf;
             }, _ => { });
 
-        var tree = Assemble(parsed, size, disk, time, attrs, state, rootPath);
+        var tree = Assemble(parsed, size, disk, time, attrs, state, leads, rootPath);
         tree.Elapsed = clock.Elapsed;
         return tree;
     }
 
-    static void ParseRecord(Span<byte> r, int number, Chunk c, long[] size, long[] disk, long[] time, uint[] attrs, byte[] state)
+    static void ParseRecord(Span<byte> r, int number, Chunk c, long[] size, long[] disk, long[] time, uint[] attrs, byte[] state, bool[] leads)
     {
         if (U32(r, 0) != 0x454C4946 || (U16(r, 22) & 1) == 0 || !FixUp(r)) return;
         // A crowded file spills into extra records that point back to its main one.
@@ -108,7 +109,7 @@ public static class NtfsScanner
             uint type = U32(r, off);
             if (type == 0xFFFFFFFF) break;
             int len = (int)U32(r, off + 4);
-            if (len < 24 || off + len > used) break;
+            if (len < 24 || len > used - off) break;
             var a = r.Slice(off, len);
             bool resident = a[8] == 0;
             if (resident && type is 0x10 or 0x30)
@@ -122,6 +123,8 @@ public static class NtfsScanner
                         AddName(c, id, (int)Math.Min(I64(v, 0) & 0xFFFFFFFFFFFF, int.MaxValue), MemoryMarshal.Cast<byte, char>(v.Slice(66, v[64] * 2)));
                 }
             }
+            else if (type == 0xC0) // the tag says what kind of reparse point this is; one kept elsewhere is assumed to lead away
+                leads[id] = !resident || U16(a, 20) + 4 > len || (U32(a, U16(a, 20)) & NameSurrogate) != 0;
             else if (type == 0x80)
             {
                 bool named = a[9] != 0;
@@ -146,7 +149,7 @@ public static class NtfsScanner
         c.TextLength += name.Length;
     }
 
-    static FileTree Assemble(Chunk[] parsed, long[] size, long[] disk, long[] time, uint[] attrs, byte[] state, string rootPath)
+    static FileTree Assemble(Chunk[] parsed, long[] size, long[] disk, long[] time, uint[] attrs, byte[] state, bool[] leads, string rootPath)
     {
         int links = parsed.Sum(p => p.Links.Count);
         var names = new char[parsed.Sum(p => (long)p.TextLength)];
@@ -175,7 +178,8 @@ public static class NtfsScanner
             Size = new long[order.Length + 1], Disk = new long[order.Length + 1], Modified = new long[order.Length + 1], Flags = new NodeFlags[order.Length + 1],
         };
         var record = new int[order.Length + 1];
-        var seen = new bool[size.Length];
+        var seen = new int[size.Length]; // the node that first used each record
+        List<int> linkNode = [], linkFirst = [];
         record[0] = RootRecord;
         tree.Modified[0] = time[RootRecord];
         tree.Flags[0] = NodeFlags.Folder;
@@ -188,14 +192,15 @@ public static class NtfsScanner
             {
                 var l = all[order[i]];
                 bool folder = (state[l.Record] & 2) != 0;
-                if (folder && seen[l.Record]) continue;
+                int first = seen[l.Record];
+                if (folder && first != 0) continue;
                 var f = folder ? NodeFlags.Folder : NodeFlags.None;
-                if (!folder && seen[l.Record]) f |= NodeFlags.HardLink;
-                seen[l.Record] = true;
+                if (first == 0) seen[l.Record] = count;
+                else { f |= NodeFlags.HardLink; linkNode.Add(count); linkFirst.Add(first); }
                 if (l.Record < FirstUserRecord || tree.Is(node, NodeFlags.System)) f |= NodeFlags.System;
                 uint a = attrs[l.Record];
                 if (!folder && (a & (AttrRecall | AttrOffline)) != 0) f |= NodeFlags.CloudOnly;
-                if ((a & AttrReparse) != 0) f |= NodeFlags.Link;
+                if ((a & AttrReparse) != 0 && leads[l.Record]) f |= NodeFlags.Link;
                 record[count] = l.Record;
                 tree.Parent[count] = node;
                 tree.NameStart[count] = l.Start;
@@ -206,6 +211,7 @@ public static class NtfsScanner
             }
         }
         tree.Count = count;
+        (tree.LinkNode, tree.LinkFirst) = (linkNode.ToArray(), linkFirst.ToArray());
         return tree;
     }
 
@@ -234,7 +240,7 @@ public static class NtfsScanner
         {
             uint type = U32(r, off);
             int len = (int)U32(r, off + 4);
-            if (type == 0xFFFFFFFF || len < 24 || off + len > used) break;
+            if (type == 0xFFFFFFFF || len < 24 || len > used - off) break;
             found.Add((off, type));
             off += len;
         }
@@ -248,7 +254,7 @@ public static class NtfsScanner
         while (p < end && r[p] != 0)
         {
             int lenBytes = r[p] & 15, offBytes = r[p] >> 4;
-            if (++p + lenBytes + offBytes > end) break;
+            if (lenBytes > 8 || offBytes > 8 || ++p + lenBytes + offBytes > end) break;
             long length = Little(r.AsSpan(p, lenBytes), false);
             p += lenBytes;
             lcn += Little(r.AsSpan(p, offBytes), true);

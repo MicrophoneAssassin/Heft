@@ -60,9 +60,9 @@ public partial class MainWindow : Window
         Map.MenuWanted += _ => ShowMenu();
         _typing.Tick += (_, _) => { _typing.Stop(); if (SearchBox.Text != "" && FilesTab.IsChecked != true) FilesTab.IsChecked = true; else RefreshList(); };
         PreviewKeyDown += Keys;
-        PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) { Up(); e.Handled = true; } };
+        PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.XButton1) { if (!Covered) Up(); e.Handled = true; } };
         DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Link : DragDropEffects.None; e.Handled = true; };
-        Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } d && Directory.Exists(d[0])) Scan(d[0], false); };
+        Drop += (_, e) => { if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } d && !Covered && Directory.Exists(d[0])) Scan(d[0], false); };
         Closed += (_, _) => { _work?.Cancel(); _fast.Dispose(); };
         BuildLegend();
         ListDrives();
@@ -127,6 +127,9 @@ public partial class MainWindow : Window
         var a = areas[screen - 1];
         return r.L >= a.L && r.R <= a.R && r.T >= a.T && r.B <= a.B;
     }
+
+    /// <summary>Whether a question or progress is over the window, so nothing behind it should change.</summary>
+    bool Covered => Ask.Visibility == Visibility.Visible || Busy.Visibility == Visibility.Visible;
 
     void Keys(object sender, KeyEventArgs e)
     {
@@ -278,6 +281,8 @@ public partial class MainWindow : Window
 
     void SetScope(int n)
     {
+        // Never leave something selected for recycling that is no longer on screen.
+        if (_picked.Any(p => !_tree!.IsWithin(p, n))) Pick([]);
         _scope = n;
         _open.Add(n);
         _copies = [];
@@ -379,11 +384,11 @@ public partial class MainWindow : Window
         }
         Add(_scope, 0);
         bool focused = FolderList.IsKeyboardFocusWithin;
-        Swap(() =>
-        {
-            _folders.Changed();
-            foreach (int n in _picked) { var r = new Row(_tree!, n); if (_folders.Contains(r)) FolderList.SelectedItems.Add(_folders[_folders.IndexOf(r)]); }
-        });
+        var wanted = _picked.ToHashSet();
+        var shown = _folders.Where(r => wanted.Contains(((Row)r).Node)).ToArray();
+        Swap(() => { _folders.Changed(); foreach (var r in shown) FolderList.SelectedItems.Add(r); });
+        // Closing a folder lets go of what was selected inside it.
+        if (shown.Length < wanted.Count) Pick(shown.Select(r => ((Row)r).Node).ToArray());
         if (focused) Dispatcher.BeginInvoke(() => (FolderList.ItemContainerGenerator.ContainerFromItem(FolderList.SelectedItem) as ListBoxItem ?? (UIElement)FolderList).Focus(), DispatcherPriority.Loaded);
     }
 
@@ -433,11 +438,12 @@ public partial class MainWindow : Window
     void FillCopies()
     {
         var t = _tree!;
+        if (_picked.Length > 0) Pick([]);
         var rows = new List<object>();
         long extra = 0;
         foreach (var g in _copies)
         {
-            var live = g.Files.Where(f => !t.Is(f, NodeFlags.Deleted) && Alive(f)).ToArray();
+            var live = g.Files.Where(f => !t.Is(f, NodeFlags.Deleted) && t.Alive(f)).ToArray();
             if (live.Length < 2) continue;
             extra += g.Size * (live.Length - 1);
             rows.Add(new GroupRow(g, live.Length));
@@ -447,8 +453,6 @@ public partial class MainWindow : Window
         if (_copies.Count > 0 && rows.Count == 0) { _copies = []; BuildHeads(); InfoText.Text = "No extra copies left"; return; }
         InfoText.Text = _copies.Count == 0 ? $"Compares file contents in {t.Name(_scope)}" : $"{Format.Bytes(extra)} in extra copies";
     }
-
-    bool Alive(int n) { for (; n > 0; n = _tree!.Parent[n]) if (_tree!.Is(n, NodeFlags.Deleted)) return false; return true; }
 
     async void FindCopies(object s, RoutedEventArgs e)
     {
@@ -594,7 +598,7 @@ public partial class MainWindow : Window
             int n = _picked[0];
             string path = t.PathOf(n);
             if (t.IsFolder(n)) Item("Look inside", () => Enter(n));
-            Item("Open", () => Try(() => Shell.Open(path)));
+            Item("Open", () => Try(() => Shell.Open(path)), Shell.IsExact(path));
             Item("Show in Explorer", () => Shell.Reveal(path));
         }
         Item(_picked.Length == 1 ? "Copy path" : "Copy paths", () => Try(() => Clipboard.SetText(string.Join(Environment.NewLine, _picked.Select(t.PathOf)))));
@@ -654,49 +658,132 @@ public partial class MainWindow : Window
 
     void RevealSelected(object s, RoutedEventArgs e) { if (_picked.Length == 1) Shell.Reveal(_tree!.PathOf(_picked[0])); }
 
-    void RecycleSelected(object s, RoutedEventArgs e)
+    /// <summary>Runs something slow behind the progress screen, which also keeps the rest of the window out of reach. Null if cancelled.</summary>
+    async Task<T?> Behind<T>(string title, Func<CancellationToken, Task<T>> job, bool canCancel = true) where T : class
+    {
+        var work = _work = new CancellationTokenSource();
+        ShowBusy(title, "");
+        BusyCancel.Visibility = canCancel ? Visibility.Visible : Visibility.Hidden;
+        try { return await job(work.Token); }
+        catch (OperationCanceledException) { return null; }
+        finally { _work = null; Busy.Visibility = Visibility.Collapsed; BusyCancel.Visibility = Visibility.Visible; }
+    }
+
+    void Tell(string title, string more) { Pick([]); (PickName.Text, PickInfo.Text) = (title, more); }
+
+    async void RecycleSelected(object s, RoutedEventArgs e)
     {
         var t = _tree!;
         var items = Outermost();
-        if (items.Length == 0 || items.Any(n => n == 0 || t.Is(n, NodeFlags.System))) return;
+        if (_work != null || items.Length == 0 || items.Any(n => n == 0 || t.Is(n, NodeFlags.System))) return;
+        foreach (int n in items)
+            if (Shell.WhyNot(t.PathOf(n)) is { } reason) { (PickName.Text, PickInfo.Text) = ($"“{t.Name(n)}” can't be moved to the Recycle Bin", reason); return; }
+        try { await CheckAndAsk(t, items, null); }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or AggregateException) { Tell("Nothing was moved", (x.InnerException ?? x).Message); }
+    }
+
+    sealed record Look(Inspection Now, bool Shared, bool TakesLast, bool Again);
+
+    /// <summary>
+    /// Looks at the disk again, because the scan may be old, and asks about what is there now.
+    /// After a yes it looks once more, and asks once more if anything has changed since the question.
+    /// </summary>
+    /// <param name="agreed">What the person said yes to, or null if they haven't been asked yet.</param>
+    async Task CheckAndAsk(FileTree t, int[] items, Look? agreed)
+    {
         var paths = items.Select(t.PathOf).ToArray();
-        long bytes = items.Where(n => !t.Is(n, NodeFlags.HardLink)).Sum(n => t.Disk[n]);
+        var picked = items.ToHashSet();
+        var copies = _copies;
+        var look = await Behind("Checking what's there now", stop => Task.Run(() => new Look(Inspection.Of(paths, stop), t.SharedOutside(picked), Duplicates.TakesLast(t, copies, picked), agreed != null), stop));
+        if (look == null || t != _tree) return;
+        var now = look.Now;
+        if (now.Unknown.Count > 0) { Tell("Nothing was moved", $"“{t.Name(items[now.Unknown[0]])}” can't be checked. It may need administrator rights."); return; }
+        if (now.Gone.Count > 0)
+        {
+            Forget(t, now.Gone.Select(i => items[i]).ToArray());
+            items = items.Where((_, i) => !now.Gone.Contains(i)).ToArray();
+            if (items.Length == 0) { Tell("Nothing was moved", "It was already gone, so it has been taken off the list."); return; }
+            await CheckAndAsk(t, items, null);
+            return;
+        }
+        if (agreed != null && (agreed.Again || agreed.Now.Print == now.Print) && agreed.TakesLast == look.TakesLast) { await Recycle(t, items, paths); return; }
+
         AskTitle.Text = items.Length == 1 ? $"Move “{t.Name(items[0])}” to the Recycle Bin?" : $"Move {items.Length:N0} items to the Recycle Bin?";
-        AskText.Text = $"{Format.Bytes(bytes)}{(items.Any(t.IsFolder) ? $" in {Format.Count(items.Sum(n => (long)t.FileCount[n]), "file", "files")}" : "")}. You can restore it from the Recycle Bin. The space comes back once the bin is emptied.";
+        AskText.Text = $"{Format.Bytes(now.Disk)}{(now.Items.Values.Any(i => i.Now.Folder) ? $" in {Format.Count(now.Files, "file", "files")}" : "")}. "
+            + (now.CloudOnly > 0 ? "" : "You can restore it from the Recycle Bin. ") + (look.Shared || now.Shared ? "" : "The space comes back once the bin is emptied.");
 
         var warn = new List<string>();
+        if (agreed != null) warn.Add("This changed after you were asked, and may still be changing. Check the new numbers. Going ahead now moves whatever is there at that moment.");
+        else if (Enumerable.Range(0, items.Length).Any(i => Changed(t, items[i], now.Items[i], now.Unreadable > 0))) warn.Add("This has changed since the scan. The numbers above are from just now.");
+        if (now.CloudOnly > 0) warn.Add($"{Format.Count(now.CloudOnly, "file is", "files are")} only in the cloud. Deleting here can delete from the cloud and your other devices too, without a copy in the Recycle Bin.");
+        if (now.Unreadable > 0) warn.Add($"{Format.Count(now.Unreadable, "folder", "folders")} inside couldn't be read, so there may be more than this.");
+        if (look.Shared || now.Shared) warn.Add("Some of this is also stored under another name (a hard link). That space stays in use until every name is deleted.");
         var guarded = new[] { Environment.SpecialFolder.Windows, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.CommonApplicationData }
             .Select(Environment.GetFolderPath).Append(Path.GetPathRoot(Environment.SystemDirectory) + "Users").ToArray();
         static bool Inside(string p, string dir) => p.Equals(dir, StringComparison.OrdinalIgnoreCase) || p.StartsWith(dir + "\\", StringComparison.OrdinalIgnoreCase);
         if (paths.Any(p => guarded[..4].Any(g => Inside(p, g)) || guarded.Any(g => Inside(g, p)))) warn.Add("Windows or installed apps may depend on this. To remove an app, uninstall it in Settings instead.");
         if (paths.Any(Shell.IsTemporary)) warn.Add("These are temporary files, and some may be in use. Clean up > Temporary files lets Windows choose what to clear.");
-        if (_copies.Any(g => g.Files.Count(f => Alive(f)) is > 0 and var live && g.Files.Count(f => Alive(f) && items.Any(i => t.IsWithin(f, i))) == live)) warn.Add("This includes every copy of at least one duplicated file.");
+        if (look.TakesLast) warn.Add("This may be the last copy of at least one duplicated file: the others are selected too, or have changed or gone.");
         AskWarning.Text = string.Join("\n", warn);
         AskWarning.Visibility = warn.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         (AskYes.Content, AskNo.Content) = ("Move to Recycle Bin", "Keep");
-        _onConfirm = () => Recycle(items, paths);
+        _onConfirm = async () =>
+        {
+            try { await CheckAndAsk(t, items, look); }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException or AggregateException) { Tell("Nothing was moved", (x.InnerException ?? x).Message); }
+        };
         Ask.Visibility = Visibility.Visible;
         AskNo.Focus();
+    }
+
+    static bool Changed(FileTree t, int n, (Probe Now, long Files, long Size) now, bool partly)
+    {
+        if (t.IsFolder(n) != now.Now.Folder) return true;
+        if (!now.Now.Folder) return t.Size[n] != now.Size || t.Modified[n] != now.Now.Modified;
+        // An admin scan sees into folders that this check can't.
+        return !partly && t.FileCount[n] != now.Files;
     }
 
     void AskCancel(object s, RoutedEventArgs e) { Ask.Visibility = Visibility.Collapsed; _onConfirm = null; Current.Focus(); }
     void AskConfirm(object s, RoutedEventArgs e) { var go = _onConfirm; AskCancel(s, e); go?.Invoke(); }
 
-    void Recycle(int[] items, string[] paths)
+    async Task Recycle(FileTree t, int[] items, string[] paths)
     {
-        var t = _tree!;
+        nint owner = new WindowInteropHelper(this).Handle;
+        var done = await Behind("Moving to the Recycle Bin", async _ =>
+        {
+            string? problem = await OnShellThread(() => Shell.Recycle(owner, paths));
+            // Trust the disk, not the return value: only drop what is really gone.
+            return Tuple.Create(problem, await Task.Run(() => items.Where((_, i) => Probe.At(paths[i]).Is == Probe.State.Gone).ToArray()));
+        }, canCancel: false);
+        if (done == null || t != _tree) return;
+        var (why, gone) = done;
         long before = t.Disk[0];
-        Cursor = Cursors.Wait;
-        string? problem = Shell.Recycle(new WindowInteropHelper(this).Handle, paths);
-        Cursor = null;
-        // Trust the disk, not the return value: only drop what is really gone.
-        for (int i = 0; i < items.Length; i++) if (!Shell.Exists(paths[i])) t.Remove(items[i]);
-        if (!Alive(_scope)) { int n = _scope; while (!Alive(n)) n = t.Parent[n]; var keep = _copies; SetScope(n); _copies = keep; }
-        else { Map.Refresh(); RefreshList(); }
-        Pick([]);
-        PickName.Text = before == t.Disk[0] && problem != null ? "Nothing was moved" : $"Moved {Format.Bytes(before - t.Disk[0])} to the Recycle Bin";
-        PickInfo.Text = problem ?? "Empty the Recycle Bin to get the space back.";
+        Forget(t, gone);
+        long freed = before - t.Disk[0];
+        if (gone.Length == 0) { Tell("Nothing was moved", why ?? "Windows left it where it was."); return; }
+        string what = gone.Length < items.Length ? $"{gone.Length:N0} of {items.Length:N0} items" : items.Length == 1 ? $"“{t.Name(items[0])}”" : $"{items.Length:N0} items";
+        string left = gone.Length < items.Length ? $" Still there: “{t.Name(items.Except(gone).First())}”{(items.Length - gone.Length > 1 ? $" and {items.Length - gone.Length - 1:N0} more" : "")}." : "";
+        Tell($"Moved {what} to the Recycle Bin", why != null || left != "" ? (why ?? "Windows couldn't move everything.") + left : freed > 0 ? $"Empty the Recycle Bin to get {Format.Bytes(freed)} back." : "This frees no space on its own.");
         AdminButton.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>The shell needs a thread of its own kind, and using a separate one keeps the window drawing.</summary>
+    static Task<T> OnShellThread<T>(Func<T> act)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() => { try { done.SetResult(act()); } catch (Exception e) { done.SetException(e); } });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+
+    /// <summary>Takes items that are gone off the lists and the map.</summary>
+    void Forget(FileTree t, int[] gone)
+    {
+        t.Remove(gone);
+        if (!t.Alive(_scope)) { int n = _scope; while (!t.Alive(n)) n = t.Parent[n]; var keep = _copies; SetScope(n); _copies = keep; }
+        else { Map.Refresh(); RefreshList(); }
     }
 
     // ---- search and export ----
@@ -727,7 +814,7 @@ public partial class MainWindow : Window
                 using var w = new StreamWriter(d.FileName, false, new UTF8Encoding(true));
                 w.WriteLine("Path,Size on disk (bytes),Size (bytes),Modified,Kind");
                 foreach (int n in nodes)
-                    w.WriteLine($"\"{t.PathOf(n)}\",{t.Disk[n]},{t.Size[n]},{(t.Modified[n] > 0 ? DateTime.FromFileTimeUtc(t.Modified[n]).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "")},{Categories.Names[(int)t.CategoryOf(n)]}");
+                    w.WriteLine($"\"{t.PathOf(n)}\",{t.Disk[n]},{t.Size[n]},{Format.Stamp(t.Modified[n])},{Categories.Names[(int)t.CategoryOf(n)]}");
             });
             PickName.Text = $"Saved {Format.Count(nodes!.Length, "file", "files")} to {d.FileName}";
         }

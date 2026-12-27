@@ -22,7 +22,7 @@ public sealed class FastScan : IDisposable
         using var _ = stop.Register(Reset); // the helper sees the pipe close and exits
         try
         {
-            return await Task.Run(() =>
+            var (tree, problem) = await Task.Run<(FileTree?, string)>(() =>
             {
                 _out!.Write(drive);
                 _out.Flush();
@@ -30,73 +30,113 @@ public sealed class FastScan : IDisposable
                     switch (_in!.ReadByte())
                     {
                         case 1: progress(_in.ReadDouble()); break;
-                        case 2: return FileTree.Read(_in);
-                        default: throw new IOException(_in.ReadString());
+                        case 2: return (FileTree.Read(_in), "");
+                        case 3: return (null, _in.ReadString());
+                        default: throw new InvalidDataException("The scan helper sent something that couldn't be read.");
                     }
             });
+            return tree ?? throw new ReportedException(problem);
         }
         catch when (stop.IsCancellationRequested) { throw new OperationCanceledException(); }
+        catch (ReportedException) { throw; } // the helper is still fine
         catch (EndOfStreamException) { Reset(); throw new IOException("The scan helper stopped unexpectedly."); }
+        catch { Reset(); throw; } // whatever is left in the pipe can't be trusted
     }
+
+    sealed class ReportedException(string message) : IOException(message);
 
     async Task StartAsync(CancellationToken stop)
     {
         Reset();
         string name = "heft-" + Guid.NewGuid().ToString("N");
-        _pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+        var pipe = _pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, 1 << 20, 1 << 16);
         try
         {
             using var p = await Task.Run(() => Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--helper {name}") { UseShellExecute = true, Verb = "runas" }));
+            stop.ThrowIfCancellationRequested();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            limit.CancelAfter(TimeSpan.FromSeconds(20));
+            var connected = pipe.WaitForConnectionAsync(limit.Token);
+            try { if (await Task.WhenAny(connected, Exited(p, limit.Token)) != connected && !pipe.IsConnected && !limit.IsCancellationRequested) throw new IOException(Refused(p)); await connected; }
+            catch (OperationCanceledException) when (!stop.IsCancellationRequested) { throw new IOException("The scan helper didn't start."); }
         }
         catch (Win32Exception e) when (e.NativeErrorCode == 1223) { Reset(); throw new DeclinedException(); }
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        limit.CancelAfter(TimeSpan.FromSeconds(20));
-        try { await _pipe.WaitForConnectionAsync(limit.Token); }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { Reset(); throw new IOException("The scan helper didn't start."); }
-        _in = new BinaryReader(new BufferedStream(_pipe, 1 << 20));
-        _out = new BinaryWriter(_pipe);
+        catch { Reset(); throw; } // an approved helper sees the pipe close and exits
+        _in = new BinaryReader(new BufferedStream(pipe, 1 << 20));
+        _out = new BinaryWriter(pipe);
+    }
+
+    /// <summary>Finishes when the helper does. Windows may not let us watch it, in which case the time limit decides.</summary>
+    static async Task Exited(Process? p, CancellationToken stop)
+    {
+        try { if (p != null) { await p.WaitForExitAsync(stop); return; } }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+        await Task.Delay(Timeout.Infinite, stop);
+    }
+
+    const int WrongAccount = 5;
+
+    static string Refused(Process? p)
+    {
+        int code = 0;
+        try { code = p?.ExitCode ?? 0; } catch (Exception e) when (e is Win32Exception or InvalidOperationException) { }
+        return code == WrongAccount
+            ? "The helper was approved with a different account, so it can't reach this window. The admin scan only works when your own account is an administrator."
+            : "The scan helper didn't start.";
     }
 
     void Reset() { try { _pipe?.Dispose(); } catch (IOException) { } _pipe = null; }
     public void Dispose() => Reset();
 
     /// <summary>The elevated side.</summary>
-    public static void RunHelper(string pipeName)
+    /// <returns>The exit code: 0, or 5 when the pipe belongs to someone else.</returns>
+    public static int RunHelper(string pipeName)
     {
         try
         {
             using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut);
             pipe.Connect(10_000);
-            var input = new BinaryReader(pipe);
-            var output = new BinaryWriter(new BufferedStream(pipe, 1 << 20));
-            while (true)
-            {
-                char drive = input.ReadChar();
+            Serve(pipe, NtfsScanner.ScanDrive);
+        }
+        catch (UnauthorizedAccessException) { return WrongAccount; }
+        catch (Exception e) when (e is IOException or TimeoutException or ObjectDisposedException) { }
+        return 0;
+    }
+
+    /// <summary>Answers requests until the other end closes, which ends in an IOException.</summary>
+    public static void Serve(Stream pipe, Func<char, Action<double>?, CancellationToken, FileTree> scan)
+    {
+        var input = new BinaryReader(pipe);
+        var output = new BinaryWriter(new BufferedStream(pipe, 1 << 20));
+        while (true)
+        {
+            char drive = input.ReadChar();
+            FileTree? tree = null;
+            string problem = "Not a drive.";
+            using var closed = new CancellationTokenSource();
+            if (char.IsAsciiLetter(drive))
                 try
                 {
-                    if (!char.IsAsciiLetter(drive)) throw new IOException("Not a drive.");
                     double last = 0;
                     var gate = new object();
-                    var tree = NtfsScanner.ScanDrive(drive, p =>
+                    tree = scan(drive, p =>
                     {
                         lock (gate)
                         {
-                            if (p < last + 0.02) return;
+                            if (p < last + 0.02 || closed.IsCancellationRequested) return;
                             last = p;
-                            output.Write((byte)1); output.Write(p); output.Flush();
+                            try { output.Write((byte)1); output.Write(p); output.Flush(); }
+                            catch (Exception e) when (e is IOException or ObjectDisposedException) { closed.Cancel(); }
                         }
-                    }, default);
-                    output.Write((byte)2);
-                    tree.Write(output);
+                    }, closed.Token);
                 }
-                catch (Exception e) when (e is Win32Exception or InvalidDataException or OverflowException)
-                {
-                    output.Write((byte)3); output.Write(e.Message);
-                }
-                output.Flush();
-            }
+                catch (Exception) when (closed.IsCancellationRequested) { return; }
+                catch (Exception e) { problem = (e as AggregateException)?.Flatten().InnerException?.Message ?? e.Message; }
+            if (closed.IsCancellationRequested) return;
+            if (tree != null) { output.Write((byte)2); tree.Write(output); }
+            else { output.Write((byte)3); output.Write(problem); }
+            output.Flush();
         }
-        catch (Exception e) when (e is IOException or TimeoutException or AggregateException or ObjectDisposedException) { }
     }
 }

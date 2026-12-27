@@ -5,7 +5,11 @@ namespace Heft.Core;
 
 static unsafe partial class Native
 {
-    public const uint GenericRead = 0x80000000, ListDirectory = 1, ShareAll = 7, OpenExisting = 3, BackupSemantics = 0x02000000;
+    public const uint GenericRead = 0x80000000, ListDirectory = 1, ShareAll = 7, OpenExisting = 3, ReadAttributes = 0x80, OpenReparsePoint = 0x00200000, BackupSemantics = 0x02000000;
+
+    /// <summary>The form of a path that Windows takes literally, so "a.txt." isn't quietly read as "a.txt".</summary>
+    public static string Exact(string path) =>
+        path.StartsWith(@"\\?\") ? path : path.StartsWith(@"\\") ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 
     [LibraryImport("kernel32", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial SafeFileHandle CreateFile(string name, uint access, uint share, nint sa, uint disposition, uint flags, nint template);

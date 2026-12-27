@@ -61,6 +61,14 @@ dotnet publish Heft -c Release -r win-x64 --self-contained true -p:PublishSingle
 
 `--screen 2` opens the window directly on the second display. `--background` opens it without taking focus. `--look` applies to that run only.
 
+## The admin scan and your account
+
+The optional admin scan starts a second copy of Heft with administrator rights. Any program running under your account can change files in folders you can write to, such as Downloads, so it could swap that copy before you approve it. If you use the admin scan, keep Heft in a folder that needs administrator rights to change, such as `C:\Program Files\Heft`, and use the smaller `Heft.exe`: the standalone one unpacks to `%TEMP%`, which your account can always write to.
+
+The admin scan needs your own account to be an administrator. Approving it with a different account doesn't work.
+
+## Checking the scanner
+
 `Heft.exe --verify C: report.txt`, run as administrator, scans a drive both ways and writes down where they differ. The report contains file names.
 
 ## Layout

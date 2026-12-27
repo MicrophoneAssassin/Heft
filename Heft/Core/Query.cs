@@ -9,23 +9,38 @@ public sealed class Query
     readonly List<(string Text, bool Pattern, bool Exclude)> _names = [];
     readonly List<string> _exts = [];
     long _min = -1, _max = long.MaxValue, _after = long.MinValue, _before = long.MaxValue;
+    long _notOver = long.MaxValue, _notUnder = long.MinValue, _notBefore = long.MinValue, _notAfter = long.MaxValue;
 
     public static Query Parse(string text)
     {
         var q = new Query();
-        foreach (var raw in text.Split('"').SelectMany((part, i) => i % 2 == 1 ? [part] : part.Split(' ', StringSplitOptions.RemoveEmptyEntries)))
+        foreach (var (w, not) in Words(text))
         {
-            if (raw.Length == 0) continue;
-            bool not = raw.Length > 1 && raw[0] == '-';
-            var w = not ? raw[1..] : raw;
-            if (w[0] == '>' && TrySize(w[1..], out long s)) q._min = s;
-            else if (w[0] == '<' && TrySize(w[1..], out s)) q._max = s;
-            else if (w.StartsWith("older:", StringComparison.OrdinalIgnoreCase) && TryAge(w[6..], out long t)) q._before = t;
-            else if (w.StartsWith("newer:", StringComparison.OrdinalIgnoreCase) && TryAge(w[6..], out t)) q._after = t;
+            if (w[0] == '>' && TrySize(w[1..], out long s)) { if (not) q._notOver = Math.Min(q._notOver, s); else q._min = s; }
+            else if (w[0] == '<' && TrySize(w[1..], out s)) { if (not) q._notUnder = Math.Max(q._notUnder, s); else q._max = s; }
+            else if (w.StartsWith("older:", StringComparison.OrdinalIgnoreCase) && TryAge(w[6..], out long t)) { if (not) q._notBefore = Math.Max(q._notBefore, t); else q._before = t; }
+            else if (w.StartsWith("newer:", StringComparison.OrdinalIgnoreCase) && TryAge(w[6..], out t)) { if (not) q._notAfter = Math.Min(q._notAfter, t); else q._after = t; }
             else if (!not && w.StartsWith("*.") && w.Length > 2 && w.IndexOfAny(['*', '?', '.'], 2) < 0) q._exts.Add(w[2..]);
             else q._names.Add((w, w.AsSpan().ContainsAny('*', '?'), not));
         }
         return q;
+    }
+
+    /// <summary>Splits on spaces outside quotes. A minus in front leaves out the word or quoted phrase after it.</summary>
+    static IEnumerable<(string Text, bool Not)> Words(string text)
+    {
+        for (int i = 0; i < text.Length;)
+        {
+            if (text[i] == ' ') { i++; continue; }
+            bool not = text[i] == '-' && i + 1 < text.Length && text[i + 1] != ' ';
+            if (not) i++;
+            bool quoted = text[i] == '"';
+            if (quoted) i++;
+            int end = text.AsSpan(i).IndexOfAny(quoted ? "\"" : " \"");
+            end = end < 0 ? text.Length : i + end;
+            if (end > i) yield return (text[i..end], not);
+            i = quoted ? end + 1 : end;
+        }
     }
 
     public bool Matches(FileTree t, int n)
@@ -33,6 +48,8 @@ public sealed class Query
         if (t.Disk[n] <= _min && t.Size[n] <= _min) return false;
         if (Math.Max(t.Disk[n], t.Size[n]) >= _max) return false;
         if (t.Modified[n] < _after || t.Modified[n] > _before) return false;
+        long biggest = Math.Max(t.Disk[n], t.Size[n]);
+        if (biggest > _notOver || biggest < _notUnder || t.Modified[n] <= _notBefore || t.Modified[n] >= _notAfter) return false;
         if (_exts.Count > 0 && !_exts.Contains(t.Extensions[t.Ext[n]], StringComparer.OrdinalIgnoreCase)) return false;
         foreach (var (text, pattern, exclude) in _names)
         {

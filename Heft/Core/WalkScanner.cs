@@ -38,7 +38,7 @@ public static class WalkScanner
     const uint AttrDirectory = 0x10, AttrReparse = 0x400, AttrOffline = 0x1000, AttrRecall = 0x400000, NameSurrogate = 0x20000000;
 
     /// <param name="progress">Called with files found and bytes on disk so far.</param>
-    public static FileTree Scan(string root, Action<long, long>? progress, CancellationToken stop)
+    public static FileTree Scan(string root, Action<long, long>? progress, CancellationToken stop, int threads = 12)
     {
         var clock = Stopwatch.StartNew();
         root = Path.GetFullPath(root);
@@ -82,35 +82,34 @@ public static class WalkScanner
             }
         }
 
-        var workers = Enumerable.Range(0, Math.Clamp(Environment.ProcessorCount, 2, 12))
+        var workers = Enumerable.Range(0, Math.Clamp(Environment.ProcessorCount, 1, threads))
             .Select(_ => Task.Factory.StartNew(Work, TaskCreationOptions.LongRunning)).ToArray();
         Task.WaitAll(workers);
         stop.ThrowIfCancellationRequested();
 
-        MarkHardLinks(b, root);
+        var (linkNode, linkFirst) = MarkHardLinks(b, root);
         return new FileTree
         {
             RootPath = root, Count = b.Count, Parent = b.Parent, NameStart = b.NameStart, NameLength = b.NameLength, Names = b.Names,
-            Size = b.Size, Disk = b.Disk, Modified = b.Modified, Flags = b.Flags, UnreadableFolders = unreadable, Elapsed = clock.Elapsed,
+            Size = b.Size, Disk = b.Disk, Modified = b.Modified, Flags = b.Flags, LinkNode = linkNode, LinkFirst = linkFirst, UnreadableFolders = unreadable, Elapsed = clock.Elapsed,
         };
     }
 
-    static void MarkHardLinks(Builder b, string root)
+    static (int[], int[]) MarkHardLinks(Builder b, string root)
     {
         // Only NTFS promises that equal ids mean the same file.
-        try { if (root.StartsWith(@"\\") || new DriveInfo(root).DriveFormat != "NTFS") return; }
-        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return; }
-        var seen = new HashSet<long>(b.Count);
+        try { if (root.StartsWith(@"\\") || new DriveInfo(root).DriveFormat != "NTFS") return ([], []); }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { return ([], []); }
+        var seen = new Dictionary<long, int>(b.Count);
+        List<int> node = [], first = [];
         for (int i = 1; i < b.Count; i++)
-            if ((b.Flags[i] & NodeFlags.Folder) == 0 && b.Id[i] != 0 && !seen.Add(b.Id[i])) b.Flags[i] |= NodeFlags.HardLink;
+            if ((b.Flags[i] & NodeFlags.Folder) == 0 && b.Id[i] != 0 && !seen.TryAdd(b.Id[i], i)) { b.Flags[i] |= NodeFlags.HardLink; node.Add(i); first.Add(seen[b.Id[i]]); }
+        return (node.ToArray(), first.ToArray());
     }
-
-    static string Extended(string path) =>
-        path.StartsWith(@"\\?\") ? path : path.StartsWith(@"\\") ? @"\\?\UNC\" + path[2..] : @"\\?\" + path;
 
     static unsafe bool List(string path, byte[] buffer, List<Entry> into)
     {
-        using var h = Native.CreateFile(Extended(path), Native.ListDirectory, Native.ShareAll, 0, Native.OpenExisting, Native.BackupSemantics, 0);
+        using var h = Native.CreateFile(Native.Exact(path), Native.ListDirectory, Native.ShareAll, 0, Native.OpenExisting, Native.BackupSemantics, 0);
         if (h.IsInvalid) return false;
         const int FileIdBothDirectoryInfo = 10, NoMoreFiles = 18, FileNotFound = 2;
         fixed (byte* p = buffer)

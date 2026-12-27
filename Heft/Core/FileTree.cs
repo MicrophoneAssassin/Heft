@@ -29,6 +29,9 @@ public sealed class FileTree
     public long[] Modified = [];
     public NodeFlags[] Flags = [];
 
+    /// <summary>Each extra name of a hard-linked file, paired with the node that carries its size.</summary>
+    public int[] LinkNode = [], LinkFirst = [];
+
     // Derived by Finish()
     public int[] FileCount = [];
     public int[] Ext = [];
@@ -148,18 +151,55 @@ public sealed class FileTree
         };
     }
 
-    /// <summary>Takes a node that no longer exists on disk out of every total above it.</summary>
-    public void Remove(int n)
+    /// <summary>Whether neither this node nor any folder above it has been removed.</summary>
+    public bool Alive(int n) { for (; n > 0; n = Parent[n]) if (Is(n, NodeFlags.Deleted)) return false; return true; }
+
+    /// <summary>Whether a node is one of these or inside one.</summary>
+    public bool InAny(int n, HashSet<int> nodes) { for (; ; n = Parent[n]) { if (nodes.Contains(n)) return true; if (n == 0) return false; } }
+
+    /// <summary>Whether a file in the selection has another name outside it, so that deleting the selection won't free its space.</summary>
+    public bool SharedOutside(HashSet<int> nodes)
     {
-        if (n == 0 || Is(n, NodeFlags.Deleted)) return;
-        for (int p = Parent[n]; ; p = Parent[p])
+        for (int i = 0; i < LinkNode.Length; i++)
+            if (InAny(LinkNode[i], nodes) != InAny(LinkFirst[i], nodes) && Alive(LinkNode[i]) && Alive(LinkFirst[i])) return true;
+        return false;
+    }
+
+    public void Remove(int n) => Remove([n]);
+
+    /// <summary>Takes nodes that no longer exist on disk out of every total above them.</summary>
+    public void Remove(IEnumerable<int> nodes)
+    {
+        var touched = new HashSet<int>();
+        void Count(int n, int sign)
         {
-            if (!Is(n, NodeFlags.HardLink)) { Size[p] -= Size[n]; Disk[p] -= Disk[n]; }
-            FileCount[p] -= FileCount[n];
-            if (p == 0) break;
+            for (int p = Parent[n]; ; p = Parent[p]) { Size[p] += sign * Size[n]; Disk[p] += sign * Disk[n]; touched.Add(p); if (p == 0) break; }
         }
-        Flags[n] |= NodeFlags.Deleted;
-        for (int p = Parent[n]; ; p = Parent[p]) { SortChildren(p); if (p == 0) break; }
+        bool any = false;
+        foreach (int n in nodes)
+        {
+            if (n == 0 || !Alive(n)) continue;
+            any = true;
+            if (!Is(n, NodeFlags.HardLink)) Count(n, -1);
+            for (int p = Parent[n]; ; p = Parent[p]) { FileCount[p] -= FileCount[n]; if (p == 0) break; }
+            Flags[n] |= NodeFlags.Deleted;
+        }
+        if (!any) return;
+
+        // If the name that carried a file's size is gone but another remains, the space is still taken. Count it there instead.
+        var heir = new Dictionary<int, int>();
+        for (int i = 0; i < LinkNode.Length; i++)
+        {
+            if (Alive(LinkFirst[i]) || !Alive(LinkNode[i])) continue;
+            if (!heir.TryGetValue(LinkFirst[i], out int now))
+            {
+                heir[LinkFirst[i]] = now = LinkNode[i];
+                Flags[now] &= ~NodeFlags.HardLink;
+                Count(now, 1);
+            }
+            LinkFirst[i] = now;
+        }
+        foreach (int p in touched) SortChildren(p);
     }
 
     // ---- moving a finished scan from the helper process to the window ----
@@ -167,29 +207,41 @@ public sealed class FileTree
     public void Write(BinaryWriter w)
     {
         w.Write(RootPath); w.Write(Count); w.Write(Names.Length); w.Write(UnreadableFolders); w.Write(Elapsed.Ticks);
-        Put(w, Parent); Put(w, NameStart); Put(w, NameLength); Put(w, Names);
-        Put(w, Size); Put(w, Disk); Put(w, Modified); Put(w, Flags);
+        // The arrays may have spare room at the end, which the reader doesn't expect.
+        Put(w, Parent, Count); Put(w, NameStart, Count); Put(w, NameLength, Count); Put(w, Names, Names.Length);
+        Put(w, Size, Count); Put(w, Disk, Count); Put(w, Modified, Count); Put(w, Flags, Count);
+        w.Write(LinkNode.Length); Put(w, LinkNode, LinkNode.Length); Put(w, LinkFirst, LinkNode.Length);
     }
 
     public static FileTree Read(BinaryReader r)
     {
         var t = new FileTree { RootPath = r.ReadString(), Count = r.ReadInt32() };
         int chars = r.ReadInt32();
+        if (t.Count < 1 || chars < 0) throw Garbled();
         t.UnreadableFolders = r.ReadInt32();
         t.Elapsed = new TimeSpan(r.ReadInt64());
         t.Parent = Get<int>(r, t.Count); t.NameStart = Get<int>(r, t.Count); t.NameLength = Get<ushort>(r, t.Count);
         t.Names = Get<char>(r, chars);
         t.Size = Get<long>(r, t.Count); t.Disk = Get<long>(r, t.Count); t.Modified = Get<long>(r, t.Count);
         t.Flags = Get<NodeFlags>(r, t.Count);
+        int links = r.ReadInt32();
+        if (links < 0 || links > t.Count) throw Garbled();
+        t.LinkNode = Get<int>(r, links); t.LinkFirst = Get<int>(r, links);
+        for (int i = 0; i < t.Count; i++)
+            if (t.Parent[i] < 0 || t.Parent[i] >= Math.Max(i, 1) || t.NameStart[i] < 0 || (long)t.NameStart[i] + t.NameLength[i] > chars) throw Garbled();
+        for (int i = 0; i < links; i++)
+            if ((uint)t.LinkNode[i] >= t.Count || (uint)t.LinkFirst[i] >= t.Count) throw Garbled();
         t.UsedFastScan = true;
         return t;
     }
 
+    static InvalidDataException Garbled() => new("The scan helper sent something that couldn't be read.");
+
     const int Block = 1 << 20;
 
-    static void Put<T>(BinaryWriter w, T[] a) where T : unmanaged
+    static void Put<T>(BinaryWriter w, T[] a, int count) where T : unmanaged
     {
-        var bytes = MemoryMarshal.AsBytes(a.AsSpan());
+        var bytes = MemoryMarshal.AsBytes(a.AsSpan(0, count));
         for (; bytes.Length > 0; bytes = bytes[Math.Min(Block, bytes.Length)..])
             w.Write(bytes[..Math.Min(Block, bytes.Length)]);
     }

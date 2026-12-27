@@ -112,7 +112,7 @@
         <TextBlock x:Name="BusyTitle" FontFamily="Segoe UI Variable Display, Segoe UI" FontSize="24" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
         <Border Height="8" CornerRadius="4" Background="{DynamicResource Track}" Margin="0,18,0,10"><Border x:Name="BusyBar" Width="0" CornerRadius="4" HorizontalAlignment="Left" Background="{DynamicResource Ink}"/></Border>
         <TextBlock x:Name="BusyText" Foreground="{DynamicResource Soft}" MinHeight="18"/>
-        <Button Style="{StaticResource SoftButton}" Background="{DynamicResource Panel}" Content="Cancel" Click="CancelWork" HorizontalAlignment="Left" Margin="0,18,0,0"/>
+        <Button x:Name="BusyCancel" Style="{StaticResource SoftButton}" Background="{DynamicResource Panel}" Content="Cancel" Click="CancelWork" HorizontalAlignment="Left" Margin="0,18,0,0"/>
       </StackPanel>
     </Grid>
 

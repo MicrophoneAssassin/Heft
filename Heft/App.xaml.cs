@@ -12,7 +12,7 @@ public partial class App : Application
         // Windows reads "C:\" as an escaped quote, gluing whatever follows onto the folder. Undo that.
         var a = e.Args.SelectMany(x => x.IndexOf('"') is >= 0 and var q
             ? x[(q + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Prepend(x[..q] + "\\") : [x]).ToArray();
-        if (a is ["--helper", var pipe]) { FastScan.RunHelper(pipe); Shutdown(); return; }
+        if (a is ["--helper", var pipe]) { Shutdown(FastScan.RunHelper(pipe)); return; }
         if (a is ["--verify", var drive, var report]) { Verify.Run(drive[0], report); Shutdown(); return; }
 
         // heft [folder] [--screen N] [--theme light|dark] [--look fleece|mondrian] [--background]
