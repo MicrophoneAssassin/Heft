@@ -6,7 +6,7 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/folders-dark.png">
-  <img src="docs/images/folders-light.png" alt="Heft showing a folder list beside a colour-coded map of the files in it">
+  <img src="docs/images/folders-light.png" alt="Heft in its Fleece look, showing a folder list beside a colour-coded map of the files in it">
 </picture>
 
 - Scans without administrator rights. An optional admin scan reads the NTFS file table directly and includes protected folders. Only a small helper is elevated, never the window.
@@ -22,9 +22,13 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 | --- | --- |
 | [![The File types list with .mp4 picked and its files highlighted on the map](docs/images/types.png)](docs/images/types.png) | [![Groups of identical files and the space their extra copies take](docs/images/duplicates.png)](docs/images/duplicates.png) |
 
-| Search by name, size and age | Dark theme |
+| Search by name, size and age | Fleece in the dark |
 | --- | --- |
-| [![Search results for mp4 files over 500 MB, largest first](docs/images/search.png)](docs/images/search.png) | [![The folder list and map in the dark theme](docs/images/folders-dark.png)](docs/images/folders-dark.png) |
+| [![Search results for mp4 files over 500 MB, largest first](docs/images/search.png)](docs/images/search.png) | [![The folder list and map in the dark Fleece look](docs/images/folders-dark.png)](docs/images/folders-dark.png) |
+
+| The Mondrian look | Mondrian in the dark |
+| --- | --- |
+| [![The folder list and map in the light Mondrian look](docs/images/mondrian-light.png)](docs/images/mondrian-light.png) | [![The folder list and map in the dark Mondrian look](docs/images/mondrian-dark.png)](docs/images/mondrian-dark.png) |
 
 ## Download
 
