@@ -35,7 +35,7 @@ A fast, ad-free disk space analyzer for Windows. It shows what is filling a driv
 Get Heft from the [latest release](https://github.com/MicrophoneAssassin/Heft/releases/latest). It needs 64-bit Windows, and there is no installer. Pick one:
 
 - `Heft-standalone.exe` (64 MB) includes .NET, so it runs as is. Not sure which to pick? Get this one. The first start is slower because it unpacks about 120 MB to `%TEMP%\.net`.
-- `Heft.exe` (0.2 MB) needs the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0).
+- `Heft.exe` (0.3 MB) needs the [.NET 11 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/11.0).
 
 ## Build
 
