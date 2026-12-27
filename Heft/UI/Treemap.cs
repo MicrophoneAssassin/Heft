@@ -72,13 +72,40 @@ public sealed class Treemap : FrameworkElement
         readonly int[] _px = new int[w * h];
         readonly List<Tile> _tiles = new(8192);
         readonly int _header = (int)(20 * dpi), _pad = Math.Max(1, (int)(2 * dpi));
+        readonly double _smallest = 90 * dpi * dpi; // files that would be smaller than this are drawn together
+        readonly int _kinds = fill.Length;
+        long[] _held = [];
+        int[] _row = []; // where each folder's figures start in _held
 
         public Picture Paint(int root)
         {
+            Tally(root);
             Fill(0, 0, w, h, panel, 0);
             Folder(root, 0, 0, w, h, 0);
             return new(w, h, _px, _tiles);
         }
+
+        /// <summary>Adds up how much of each kind every folder holds: first what the highlight dims, then what it leaves lit.</summary>
+        void Tally(int root)
+        {
+            int slots = _kinds * 2;
+            var row = new int[t.Count];
+            int folders = 0;
+            for (int i = root; i < t.Count; i++) row[i] = t.IsFolder(i) && (i == root || row[t.Parent[i]] >= 0) ? folders++ : -1;
+            _row = row;
+            _held = new long[(long)folders * slots];
+            for (int i = t.Count - 1; i > root; i--)
+            {
+                int up = row[t.Parent[i]];
+                if (t.Parent[i] < root || up < 0 || !Counts(i)) continue;
+                if (row[i] >= 0) for (int k = 0; k < slots; k++) _held[(long)up * slots + k] += _held[(long)row[i] * slots + k];
+                else if (!t.IsFolder(i)) _held[(long)up * slots + Slot(i)] += t.Disk[i];
+            }
+        }
+
+        int Slot(int file) => (int)t.CategoryOf(file) + (highlight == null || highlight(file) ? _kinds : 0);
+
+        uint Shade(int slot) => slot >= _kinds ? fill[slot - _kinds] : Theme.Mix(fill[slot], panel, 0.86);
 
         void Fill(int x, int y, int fw, int fh, uint color, double shade)
         {
@@ -94,67 +121,101 @@ public sealed class Treemap : FrameworkElement
 
         void Folder(int n, int x, int y, int fw, int fh, int depth)
         {
-            bool header = depth > 0 && fw >= 56 * dpi && fh >= 44 * dpi;
-            uint bg = Theme.Mix(panel, ink, 0.04 + 0.024 * Math.Min(depth, 5));
+            // A name and a frame take room from the files, so deeper folders need more of it to get them.
+            bool header = depth > 0 && fw >= (depth <= 2 ? 52 : 64) * dpi && fh >= (depth <= 2 ? 44 : 64) * dpi;
             if (depth > 0)
             {
-                Fill(x, y, fw, fh, bg, 0);
+                uint bg = Theme.Mix(panel, ink, 0.04 + 0.024 * Math.Min(depth, 5));
+                if (header) Fill(x, y, fw, fh, bg, 0);
                 _tiles.Add(new(x, y, fw, fh, n, true, header, bg));
             }
-            int pad = depth == 0 ? 0 : fw > 16 && fh > 16 ? _pad : 1;
-            double ix = x + pad, iy = y + (header ? _header : pad), iw = fw - 2 * pad, ih = fh - pad - (header ? _header : pad);
-            if (iw < 2 || ih < 2) return;
+            int pad = header ? _pad : 0;
+            double ix = x + pad, iy = y + (header ? _header : 0), iw = fw - 2 * pad, ih = fh - pad - (header ? _header : 0);
+            if (iw < 1 || ih < 1) return;
 
-            var kids = t.Children(n);
+            var kids = new List<int>();
             double left = 0;
-            foreach (int k in kids) if (Counts(k)) left += t.Disk[k];
+            foreach (int k in t.Children(n)) if (Counts(k)) { kids.Add(k); left += t.Disk[k]; }
             if (left <= 0) return;
             double scale = iw * ih / left;
+            int shown = 0;
+            while (shown < kids.Count && t.Disk[kids[shown]] * scale >= _smallest) shown++;
+            // One leftover may as well be itself.
+            if (shown == kids.Count - 1) shown++;
 
-            // Squarified layout: fill the short side with rows, stopping each row when tiles would get thinner.
-            for (int i = 0; i < kids.Length && iw >= 1 && ih >= 1;)
+            var sizes = new List<double>(shown);
+            for (int i = 0; i < shown; i++) sizes.Add(t.Disk[kids[i]] * scale);
+            var rest = Squarify(sizes, ix, iy, iw, ih, (i, l, top, tw, th) =>
             {
-                double side = Math.Min(iw, ih), sum = 0, best = double.MaxValue, biggest = 0;
-                int end = i;
-                for (; end < kids.Length; end++)
+                int k = kids[i];
+                if (!t.IsFolder(k)) Block(k, Slot(k), l, top, tw, th);
+                else if (tw * (double)th >= 6 * _smallest && Math.Min(tw, th) >= 12 * dpi) Folder(k, l, top, tw, th, depth + 1);
+                else
                 {
-                    if (!Counts(kids[end])) continue;
-                    double a = t.Disk[kids[end]] * scale;
-                    if (biggest == 0) biggest = a;
-                    double s = sum + a, worst = Math.Max(side * side * biggest / (s * s), s * s / (side * side * a));
+                    _tiles.Add(new(l, top, tw, th, k, true, false, 0));
+                    Together([k], l, top, tw, th);
+                }
+            });
+            if (shown < kids.Count) Together(kids[shown..], rest.X, rest.Y, rest.W, rest.H);
+        }
+
+        /// <summary>Draws things too small to tell apart as one block for each kind of file in them. The folder around them answers for the pointer.</summary>
+        void Together(List<int> nodes, double x, double y, double tw, double th)
+        {
+            int slots = _kinds * 2;
+            var held = new long[slots];
+            foreach (int n in nodes)
+                if (t.IsFolder(n)) for (int k = 0; k < slots; k++) held[k] += _held[(long)_row[n] * slots + k];
+                else held[Slot(n)] += t.Disk[n];
+            var order = Enumerable.Range(0, slots).Where(k => held[k] > 0).OrderByDescending(k => held[k]).ToList();
+            // Kinds with too little to see give their room to the rest.
+            double area = tw * th, all = order.Sum(k => (double)held[k]);
+            while (order.Count > 1 && held[order[^1]] / all * area < _smallest / 2) { all -= held[order[^1]]; order.RemoveAt(order.Count - 1); }
+            if (order.Count == 0) return;
+            Squarify(order.ConvertAll(k => held[k] / all * area), x, y, tw, th, (i, l, top, bw, bh) => Block(-1, order[i], l, top, bw, bh));
+        }
+
+        /// <summary>Fills the short side with rows, stopping each row when tiles would get thinner. Areas run from large to small. Returns the space left over.</summary>
+        (double X, double Y, double W, double H) Squarify(List<double> areas, double x, double y, double rw, double rh, Action<int, int, int, int, int> place)
+        {
+            for (int i = 0; i < areas.Count && rw > 0 && rh > 0;)
+            {
+                double side = Math.Min(rw, rh), sum = 0, best = double.MaxValue;
+                int end = i;
+                for (; end < areas.Count; end++)
+                {
+                    double s = sum + areas[end], worst = Math.Max(side * side * areas[i] / (s * s), s * s / (side * side * areas[end]));
                     if (worst > best) break;
                     (best, sum) = (worst, s);
                 }
-                if (sum <= 0) break;
-                if (biggest < 1.5) { Fill((int)ix, (int)iy, (int)iw, (int)ih, Theme.Mix(bg, ink, 0.12), 0); break; } // too small to draw apart
                 double thick = sum / side, along = 0;
                 for (int k = i; k < end; k++)
                 {
-                    if (!Counts(kids[k])) continue;
-                    double len = t.Disk[kids[k]] * scale / thick;
-                    if (iw >= ih) Place(kids[k], ix, iy + along, thick, len, depth); else Place(kids[k], ix + along, iy, len, thick, depth);
+                    double len = areas[k] / thick;
+                    if (rw >= rh) Snap(k, x, y + along, thick, len); else Snap(k, x + along, y, len, thick);
                     along += len;
                 }
-                if (iw >= ih) { ix += thick; iw -= thick; } else { iy += thick; ih -= thick; }
+                if (rw >= rh) { x += thick; rw -= thick; } else { y += thick; rh -= thick; }
                 i = end;
+            }
+            return (x, y, Math.Max(0, rw), Math.Max(0, rh));
+
+            void Snap(int i, double left, double top, double tw, double th)
+            {
+                int l = (int)Math.Round(left), u = (int)Math.Round(top), r = Math.Min(w, (int)Math.Round(left + tw)), b = Math.Min(h, (int)Math.Round(top + th));
+                if (r - l > 4) r--;
+                if (b - u > 4) b--;
+                if (r > l && b > u) place(i, l, u, r - l, b - u);
             }
         }
 
         bool Counts(int k) => t.Disk[k] > 0 && (t.Flags[k] & (NodeFlags.HardLink | NodeFlags.Deleted)) == 0;
 
-        void Place(int n, double x, double y, double tw, double th, int depth)
+        void Block(int file, int slot, int x, int y, int bw, int bh)
         {
-            int l = (int)Math.Round(x), top = (int)Math.Round(y), r = Math.Min(w, (int)Math.Round(x + tw)), b = Math.Min(h, (int)Math.Round(y + th));
-            int gap = tw > 4 && th > 4 ? 1 : 0;
-            r -= gap; b -= gap;
-            if (r <= l || b <= top) return;
-            if (t.IsFolder(n) && r - l >= 6 && b - top >= 6) { Folder(n, l, top, r - l, b - top, depth + 1); return; }
-            int file = n;
-            while (t.IsFolder(file)) { var kids = t.Children(file); if (kids.Length == 0 || t.Disk[kids[0]] == 0) break; file = kids[0]; }
-            uint c = fill[(int)t.CategoryOf(file)];
-            if (highlight != null && !highlight(file)) c = Theme.Mix(c, panel, 0.86);
-            Fill(l, top, r - l, b - top, c, 0.16);
-            _tiles.Add(new(l, top, r - l, b - top, n, t.IsFolder(n), false, c));
+            uint c = Shade(slot);
+            Fill(x, y, bw, bh, c, 0.16);
+            if (file >= 0) _tiles.Add(new(x, y, bw, bh, file, false, false, c));
         }
     }
 
