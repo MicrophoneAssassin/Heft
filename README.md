@@ -2,12 +2,27 @@
 
 A fast, ad-free disk space analyzer for Windows. It shows what is filling a drive as a folder list beside a colour-coded map.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/folders-dark.png">
+  <img src="docs/images/folders-light.png" alt="Heft showing a folder list beside a colour-coded map of the files in it">
+</picture>
+
 - Scans without administrator rights. An optional admin scan reads the NTFS file table directly and includes protected folders. Only a small helper is elevated, never the window.
 - Largest files, file types, and duplicates compared by content.
 - Search such as `report *.mp4 >500mb older:1y -draft`.
 - Deleting asks first and uses the Recycle Bin.
 - A Clean up menu opens Windows' own tools: Storage settings, cleanup recommendations, Disk Cleanup, Storage Sense, installed apps and the Recycle Bin.
 - Follows the Windows light or dark setting.
+
+## Gallery
+
+| File types, lit up on the map | Duplicates, compared by content |
+| --- | --- |
+| [![The File types list with .mp4 picked and its files highlighted on the map](docs/images/types.png)](docs/images/types.png) | [![Groups of identical files and the space their extra copies take](docs/images/duplicates.png)](docs/images/duplicates.png) |
+
+| Search by name, size and age | Dark theme |
+| --- | --- |
+| [![Search results for mp4 files over 500 MB, largest first](docs/images/search.png)](docs/images/search.png) | [![The folder list and map in the dark theme](docs/images/folders-dark.png)](docs/images/folders-dark.png) |
 
 ## Download
 
